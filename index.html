@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gestor de medios</title>
+<style>
+:root{--bg:#eef2ee;--card:#fff;--ink:#16251e;--mute:#5d6e65;--line:#d3ddd5;--acc:#a8285f;--ok:#1f7a4d;--err:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1{font:600 26px/1.2 "Iowan Old Style",Georgia,serif;margin:0}
+.wrap{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+input,select,button{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+button{cursor:pointer}button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible,.drop:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:28px;text-align:center;color:var(--mute);margin-top:12px;cursor:pointer}
+.drop.on{border-color:var(--acc);color:var(--acc)}
+.cola div{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);font-size:13px}
+.ok{color:var(--ok)}.err{color:var(--err)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:12px}
+.it{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+.it img{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:var(--bg)}
+.it .b{padding:8px;font-size:12px}.it .b b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it button{padding:4px 7px;font-size:12px;margin:4px 4px 0 0}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--acc)}
+#msg{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:6px;display:none}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1 id="tit">Gestor de medios</h1><button id="out" class="hide">Cerrar sesión</button></header>
+
+<section id="login" class="card" style="max-width:360px">
+  <p style="margin-top:0">Inicia sesión para administrar tus imágenes.</p>
+  <div class="row" style="flex-direction:column;align-items:stretch">
+    <input id="mail" type="email" placeholder="Correo" autocomplete="username">
+    <input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password">
+    <button id="go" class="p">Entrar</button>
+  </div>
+</section>
+
+<main id="app" class="hide">
+  <section class="card">
+    <div class="row">
+      <label>Sección <input id="sec" list="secs" placeholder="ej. ramos-rosas"></label>
+      <datalist id="secs"></datalist>
+      <div id="uso" style="flex:1;min-width:200px;font-size:13px;color:var(--mute)"></div>
+    </div>
+    <div id="drop" class="drop" tabindex="0">Arrastra tus fotos aquí o haz clic para elegirlas</div>
+    <input id="file" type="file" accept="image/*" multiple class="hide">
+    <div id="cola" class="cola"></div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <label>Ver <select id="filtro"></select></label>
+      <button id="cjson">Copiar JSON de la sección</button>
+    </div>
+    <div id="grid" class="grid"></div>
+  </section>
+</main>
+</div>
+<div id="msg" role="status"></div>
+
+<script>
+const API_URL='PEGA_AQUI_LA_URL_DE_APPS_SCRIPT', MAX_W=1600, CAL=0.82, PARALELO=3;
+const $=s=>document.querySelector(s);
+let token=null, items=[], info={};
+const ls={g:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},d:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const limpia=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+function aviso(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(aviso.t);aviso.t=setTimeout(()=>m.style.display='none',2500)}
+const thumb=u=>u.replace('/upload/','/upload/w_400,f_auto,q_auto/');
+
+async function api(accion,datos={}){
+  const r=await fetch(API_URL,{method:'POST',body:JSON.stringify(Object.assign({accion,token},datos))});
+  const j=await r.json();
+  if(!j.ok){ if(/Sesión/.test(j.error)) salir(); throw new Error(j.error); }
+  return j;
+}
+function salir(){token=null;ls.d('gm_token');$('#app').classList.add('hide');$('#out').classList.add('hide');$('#login').classList.remove('hide')}
+
+async function entrar(){
+  try{
+    const j=await api('login',{correo:$('#mail').value,clave:$('#pass').value});
+    token=j.token;ls.s('gm_token',token);$('#pass').value='';await iniciar();
+  }catch(e){aviso(e.message)}
+}
+async function iniciar(){
+  await cargar();
+  $('#login').classList.add('hide');$('#app').classList.remove('hide');$('#out').classList.remove('hide');
+}
+async function cargar(){
+  const j=await api('list');items=j.items;info=j;
+  $('#tit').textContent='Medios de '+j.proyecto.toUpperCase();
+  const secs=[...new Set(items.map(i=>i.seccion))].sort();
+  $('#secs').innerHTML=secs.map(s=>`<option value="${esc(s)}">`).join('');
+  const f=$('#filtro'),v=f.value;
+  f.innerHTML='<option value="">Todas las secciones</option>'+secs.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('');
+  const mb=items.reduce((t,i)=>t+Number(i.bytes),0)/1048576, pc=Math.min(100,Math.max(items.length/j.max,mb/j.mb)*100);
+  $('#uso').innerHTML=`${items.length} de ${j.max} imágenes · ${mb.toFixed(1)} de ${j.mb} MB<div class="bar"><i style="width:${pc}%"></i></div>`;
+  pintar();
+}
+function visibles(){const s=$('#filtro').value;return items.filter(i=>!s||i.seccion===s)}
+function pintar(){
+  const v=visibles();
+  $('#grid').innerHTML=v.length?v.map(i=>`<div class="it"><img loading="lazy" src="${esc(thumb(i.url))}" alt="${esc(i.nombre)}">
+    <div class="b"><b>${esc(i.nombre)}</b>${esc(i.seccion)} · ${Math.round(i.bytes/1024)} KB<br>
+    <button data-a="u" data-id="${esc(i.id)}">URL</button><button data-a="i" data-id="${esc(i.id)}">&lt;img&gt;</button><button data-a="x" data-id="${esc(i.id)}">Quitar</button></div></div>`).join('')
+    :'<p style="color:var(--mute)">Aún no hay imágenes aquí. Elige una sección y arrastra tus fotos.</p>';
+}
+async function copiar(t,ok){try{await navigator.clipboard.writeText(t);aviso(ok)}catch(e){aviso('No se pudo copiar')}}
+
+async function optimizar(file){
+  const bm=await createImageBitmap(file,{imageOrientation:'from-image'});
+  let w=bm.width,h=bm.height;if(w>MAX_W){h=Math.round(h*MAX_W/w);w=MAX_W}
+  const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bm,0,0,w,h);bm.close();
+  let b=await new Promise(r=>c.toBlob(r,'image/webp',CAL)),ext='webp';
+  if(!b||b.type!=='image/webp'){b=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));ext='jpg'}
+  return {b,ext,w,h};
+}
+async function sha(b){const d=await crypto.subtle.digest('SHA-256',await b.arrayBuffer());return [...new Uint8Array(d)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+
+async function subir(f,seccion){
+  const o=await optimizar(f),nombre=limpia(f.name.replace(/\.[^.]+$/,''))||'img',hash=await sha(o.b);
+  const s=await api('sign',{seccion,nombre,hash,bytes:o.b.size});
+  if(s.duplicado) return 'dup';
+  const fd=new FormData();fd.append('file',o.b,nombre+'.'+o.ext);
+  ['folder','public_id','timestamp','signature'].forEach(k=>fd.append(k,s[k]));fd.append('api_key',s.key);
+  const r=await fetch(`https://api.cloudinary.com/v1_1/${s.cloud}/image/upload`,{method:'POST',body:fd});
+  if(!r.ok) throw new Error('Cloudinary rechazó la subida');
+  const d=await r.json();
+  await api('save',{seccion,nombre,public_id:d.public_id,url:d.secure_url,bytes:o.b.size,ancho:o.w,alto:o.h,hash});
+  return 'ok';
+}
+async function conReintento(f,seccion){
+  for(let i=0;;i++){try{return await subir(f,seccion)}catch(e){if(i>=2||!(e instanceof TypeError))throw e}}
+}
+async function procesar(files){
+  const seccion=limpia($('#sec').value);
+  if(!seccion) return aviso('Escribe o elige una sección primero');
+  const q=[...files].filter(f=>f.type.startsWith('image/'));
+  if(!q.length) return aviso('Elige archivos de imagen');
+  const cola=$('#cola');cola.innerHTML='';
+  const filas=q.map(f=>{const d=document.createElement('div');d.innerHTML=`<span>${esc(f.name)}</span><span>En espera</span>`;cola.appendChild(d);return d.lastChild});
+  let n=0;
+  await Promise.all(Array.from({length:PARALELO},async()=>{
+    while(n<q.length){const k=n++;filas[k].textContent='Subiendo…';
+      try{const r=await conReintento(q[k],seccion);filas[k].textContent=r==='dup'?'Ya existía':'Listo';filas[k].className='ok'}
+      catch(e){filas[k].textContent=e.message;filas[k].className='err'}}
+  }));
+  await cargar();
+}
+
+$('#go').onclick=entrar;$('#pass').onkeydown=e=>{if(e.key==='Enter')entrar()};$('#out').onclick=salir;
+$('#filtro').onchange=pintar;
+const dz=$('#drop'),fi=$('#file');
+dz.onclick=()=>fi.click();dz.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click()}};
+fi.onchange=()=>{procesar(fi.files);fi.value=''};
+dz.ondragover=e=>{e.preventDefault();dz.classList.add('on')};dz.ondragleave=()=>dz.classList.remove('on');
+dz.ondrop=e=>{e.preventDefault();dz.classList.remove('on');procesar(e.dataTransfer.files)};
+$('#grid').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;const i=items.find(x=>x.id===b.dataset.id);if(!i)return;
+  if(b.dataset.a==='u') copiar(i.url,'URL copiada');
+  if(b.dataset.a==='i') copiar(`<img src="${i.url}" alt="${i.nombre}" loading="lazy">`,'Etiqueta copiada');
+  if(b.dataset.a==='x'&&confirm('¿Quitar "'+i.nombre+'" del catálogo? El archivo no se borra de Cloudinary.')){
+    try{await api('remove',{id:i.id});await cargar();aviso('Imagen quitada')}catch(er){aviso(er.message)}
+  }
+};
+$('#cjson').onclick=()=>{
+  const v=visibles();if(!v.length)return aviso('No hay imágenes en esta vista');
+  copiar(JSON.stringify(v.map(i=>({seccion:i.seccion,nombre:i.nombre,url:i.url})),null,2),'JSON copiado ('+v.length+')');
+};
+token=ls.g('gm_token');if(token) iniciar().catch(()=>salir());
+</script>
+</body>
+</html>
