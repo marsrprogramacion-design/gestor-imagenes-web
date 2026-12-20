@@ -46,8 +46,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.drop:focus-visibl
 <main id="app" class="hide">
   <section class="card">
     <div class="row">
-      <label>Sección <input id="sec" list="secs" placeholder="ej. ramos-rosas"></label>
-      <datalist id="secs"></datalist>
+      <label>Sección <select id="sec"></select></label>
       <div id="uso" style="flex:1;min-width:200px;font-size:13px;color:var(--mute)"></div>
     </div>
     <div id="drop" class="drop" tabindex="0">Arrastra tus fotos aquí o haz clic para elegirlas</div>
@@ -97,8 +96,9 @@ async function iniciar(){
 async function cargar(){
   const j=await api('list');items=j.items;info=j;
   $('#tit').textContent='Medios de '+j.proyecto.toUpperCase();
-  const secs=[...new Set(items.map(i=>i.seccion))].sort();
-  $('#secs').innerHTML=secs.map(s=>`<option value="${esc(s)}">`).join('');
+  const secs=j.secciones;
+  const sel=$('#sec'),vs=sel.value;
+  sel.innerHTML='<option value="">Elige una sección…</option>'+secs.map(s=>`<option ${s===vs?'selected':''}>${esc(s)}</option>`).join('');
   const f=$('#filtro'),v=f.value;
   f.innerHTML='<option value="">Todas las secciones</option>'+secs.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('');
   const mb=items.reduce((t,i)=>t+Number(i.bytes),0)/1048576, pc=Math.min(100,Math.max(items.length/j.max,mb/j.mb)*100);
@@ -141,8 +141,8 @@ async function conReintento(f,seccion){
   for(let i=0;;i++){try{return await subir(f,seccion)}catch(e){if(i>=2||!(e instanceof TypeError))throw e}}
 }
 async function procesar(files){
-  const seccion=limpia($('#sec').value);
-  if(!seccion) return aviso('Escribe o elige una sección primero');
+  const seccion=$('#sec').value;
+  if(!seccion) return aviso('Elige una sección primero');
   const q=[...files].filter(f=>f.type.startsWith('image/'));
   if(!q.length) return aviso('Elige archivos de imagen');
   const cola=$('#cola');cola.innerHTML='';
