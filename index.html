@@ -20,12 +20,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,.drop:focus-visibl
 .drop.on{border-color:var(--acc);color:var(--acc)}
 .cola div{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);font-size:13px}
 .ok{color:var(--ok)}.err{color:var(--err)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:12px}
 .it{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
 .it img{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:var(--bg)}
 .it .b{padding:8px;font-size:12px}.it .b b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .it button{padding:4px 7px;font-size:12px;margin:4px 4px 0 0}
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--acc)}
+#login{margin:12vh auto 0}
+body:not(.on) header{justify-content:center}
+.it input{width:100%;margin-top:4px;font-size:12px;padding:5px 6px}
 #msg{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:6px;display:none}
 .hide{display:none!important}
 </style>
@@ -58,6 +61,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,.drop:focus-visibl
     <div class="row">
       <label>Ver <select id="filtro"></select></label>
       <button id="cjson">Copiar JSON de la sección</button>
+      <button id="xls" class="p">Descargar Excel</button>
     </div>
     <div id="grid" class="grid"></div>
   </section>
@@ -65,8 +69,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,.drop:focus-visibl
 </div>
 <div id="msg" role="status"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
-const API_URL='https://script.google.com/macros/s/AKfycbwRSF6IsAelfAWTzPK7RoS8nLoEJQq3KLxD8I-DjswD6qcZZs9ibPaqrnEE8wxARZhg/exec', MAX_W=1600, CAL=0.82, PARALELO=3;
+const API_URL='https://script.google.com/macros/s/AKfycbyrKsocwgty7puIub8OtxnL4lLPO4JdrJarWmMhs1X4jqyKxn0ehpu20IhJijKuEIcl/exec', MAX_W=1600, CAL=0.82, PARALELO=3;
 const $=s=>document.querySelector(s);
 let token=null, items=[], info={};
 const ls={g:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},d:k=>{try{localStorage.removeItem(k)}catch(e){}}};
@@ -81,7 +86,7 @@ async function api(accion,datos={}){
   if(!j.ok){ if(/Sesión/.test(j.error)) salir(); throw new Error(j.error); }
   return j;
 }
-function salir(){token=null;ls.d('gm_token');$('#app').classList.add('hide');$('#out').classList.add('hide');$('#login').classList.remove('hide')}
+function salir(){document.body.classList.remove('on');token=null;ls.d('gm_token');$('#app').classList.add('hide');$('#out').classList.add('hide');$('#login').classList.remove('hide')}
 
 async function entrar(){
   try{
@@ -91,7 +96,7 @@ async function entrar(){
 }
 async function iniciar(){
   await cargar();
-  $('#login').classList.add('hide');$('#app').classList.remove('hide');$('#out').classList.remove('hide');
+  document.body.classList.add('on');$('#login').classList.add('hide');$('#app').classList.remove('hide');$('#out').classList.remove('hide');
 }
 async function cargar(){
   const j=await api('list');items=j.items;info=j;
@@ -110,7 +115,9 @@ function pintar(){
   const v=visibles();
   $('#grid').innerHTML=v.length?v.map(i=>`<div class="it"><img loading="lazy" src="${esc(thumb(i.url))}" alt="${esc(i.nombre)}">
     <div class="b"><b>${esc(i.nombre)}</b>${esc(i.seccion)} · ${Math.round(i.bytes/1024)} KB<br>
-    <button data-a="u" data-id="${esc(i.id)}">URL</button><button data-a="i" data-id="${esc(i.id)}">&lt;img&gt;</button><button data-a="x" data-id="${esc(i.id)}">Quitar</button></div></div>`).join('')
+    <input class="d" maxlength="500" placeholder="Descripción" aria-label="Descripción" value="${esc(i.descripcion||'')}">
+    <input class="pr" type="number" min="0" step="0.01" placeholder="Precio" aria-label="Precio" value="${i.precio===''||i.precio==null?'':esc(i.precio)}"><br>
+    <button data-a="g" data-id="${esc(i.id)}">Guardar</button><button data-a="u" data-id="${esc(i.id)}">URL</button><button data-a="i" data-id="${esc(i.id)}">&lt;img&gt;</button><button data-a="x" data-id="${esc(i.id)}">Quitar</button></div></div>`).join('')
     :'<p style="color:var(--mute)">Aún no hay imágenes aquí. Elige una sección y arrastra tus fotos.</p>';
 }
 async function copiar(t,ok){try{await navigator.clipboard.writeText(t);aviso(ok)}catch(e){aviso('No se pudo copiar')}}
@@ -165,6 +172,10 @@ dz.ondragover=e=>{e.preventDefault();dz.classList.add('on')};dz.ondragleave=()=>
 dz.ondrop=e=>{e.preventDefault();dz.classList.remove('on');procesar(e.dataTransfer.files)};
 $('#grid').onclick=async e=>{
   const b=e.target.closest('button');if(!b)return;const i=items.find(x=>x.id===b.dataset.id);if(!i)return;
+  if(b.dataset.a==='g'){
+    const c=b.closest('.it'),d=c.querySelector('.d').value.trim(),p=c.querySelector('.pr').value;
+    try{await api('update',{id:i.id,descripcion:d,precio:p});i.descripcion=d;i.precio=p===''?'':Number(p);aviso('Guardado')}catch(er){aviso(er.message)}
+  }
   if(b.dataset.a==='u') copiar(i.url,'URL copiada');
   if(b.dataset.a==='i') copiar(`<img src="${i.url}" alt="${i.nombre}" loading="lazy">`,'Etiqueta copiada');
   if(b.dataset.a==='x'&&confirm('¿Quitar "'+i.nombre+'" del catálogo? El archivo no se borra de Cloudinary.')){
@@ -173,7 +184,15 @@ $('#grid').onclick=async e=>{
 };
 $('#cjson').onclick=()=>{
   const v=visibles();if(!v.length)return aviso('No hay imágenes en esta vista');
-  copiar(JSON.stringify(v.map(i=>({seccion:i.seccion,nombre:i.nombre,url:i.url})),null,2),'JSON copiado ('+v.length+')');
+  copiar(JSON.stringify(v.map(i=>({id:i.id,seccion:i.seccion,nombre:i.nombre,url:i.url,descripcion:i.descripcion||'',precio:i.precio===''||i.precio==null?'':Number(i.precio)})),null,2),'JSON copiado ('+v.length+')');
+};
+$('#xls').onclick=()=>{
+  const v=visibles();if(!v.length)return aviso('No hay imágenes en esta vista');
+  if(!window.XLSX)return aviso('No cargó la librería de Excel; recarga la página');
+  const filas=v.map(i=>({'ID FOTO':i.id,'SECCION':i.seccion,'NOMBRE':i.nombre,'URL':i.url,'DESCRIPCION':i.descripcion||'','PRECIO':i.precio===''||i.precio==null?'':Number(i.precio)}));
+  const ws=XLSX.utils.json_to_sheet(filas);ws['!cols']=[{wch:10},{wch:28},{wch:28},{wch:60},{wch:40},{wch:10}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Medios');
+  XLSX.writeFile(wb,`medios-${info.proyecto}-${new Date().toISOString().slice(0,10)}.xlsx`);
 };
 token=ls.g('gm_token');if(token) iniciar().catch(()=>salir());
 </script>
